@@ -1,9 +1,9 @@
 # OpenSA2
 
 **iOS fork · iPhone and iPad (ARM64, iOS 16+)**
-[Download the unsigned iOS runtime](https://github.com/Lesaght/OpenSA2/releases/tag/ios-v0.1.0-alpha.1) · [Установка и сборка для iOS](README-iOS.md)
+[Download the Windows or Mac IPA builder](https://github.com/Lesaght/OpenSA2/releases/tag/ios-v0.1.0-alpha.2) · [Установка и сборка для iOS](README-iOS.md)
 
-The iOS port adds a Metal renderer, touch controls, audio playback and an in-game FPS menu. The release requires your own compatible PC executable and resources. Use the included Python helper before signing the IPA. Building locally with Xcode also compiles frequently executed game code on your Mac for better performance. Generated game code and data stay on your computer.
+The iOS port adds a Metal renderer, touch controls, audio playback and an in-game FPS menu. The release requires your own compatible PC executable and resources. Extract the desktop kit, copy `sonic2app.exe` and `resource` into `Game`, then double-click **Build IPA**. Sign the resulting personal IPA before installing it on your device. Building locally with Xcode also compiles frequently executed game code on your Mac for better performance. Generated game code and data stay on your computer.
 
 The original project's overview and desktop and Android build instructions follow.
 

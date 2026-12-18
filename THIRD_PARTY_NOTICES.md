@@ -61,3 +61,7 @@ The additional component notices are:
 | HIDAPI | [original HIDAPI notice](licenses/SDL-HIDAPI-original.txt) | Controller support within SDL. |
 
 The desktop packages are a tested development snapshot. Their matching project source is provided as a separate release asset. Android uses the project source at the release tag. Original game files remain the player's responsibility and are not included. Dependency source references and build instructions remain in the repository's tools and pinned metadata. Platform system libraries and graphics drivers are supplied by the operating system.
+
+## Desktop IPA builder
+
+The desktop IPA builder uses [iced-x86](licenses/iced-x86.txt) under the MIT license. Its ZIP includes the dependency notices under `Licenses/crates` and the Rust standard library notices in `Licenses/Rust.html`. The embedded iOS runtime carries its own license files.

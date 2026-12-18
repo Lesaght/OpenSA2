@@ -1,0 +1,16 @@
+[package]
+name = "opensa2-builder"
+version = "0.1.0"
+license = "GPL-3.0-only"
+publish = false
+edition = "2021"
+
+[dependencies]
+iced-x86 = { version = "=1.22.0", default-features = false, features = ["std", "decoder", "instr_info", "mvex"] }
+zip = { version = "=2.4.2", default-features = false, features = ["deflate-flate2", "flate2"] }
+flate2 = "1"
+sha2 = "0.10"
+
+[profile.release]
+panic = "abort"
+strip = true
