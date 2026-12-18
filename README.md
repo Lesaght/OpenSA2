@@ -1,5 +1,12 @@
 # OpenSA2
 
+**iOS fork · iPhone and iPad (ARM64, iOS 16+)**
+[Download the unsigned iOS runtime](https://github.com/Lesaght/OpenSA2/releases/tag/ios-v0.1.0-alpha.1) · [Установка и сборка для iOS](README-iOS.md)
+
+The iOS port adds a Metal renderer, touch controls, audio playback and an in-game FPS menu. The release requires your own compatible PC executable and resources. Use the included Python helper before signing the IPA. Building locally with Xcode also compiles frequently executed game code on your Mac for better performance. Generated game code and data stay on your computer.
+
+The original project's overview and desktop and Android build instructions follow.
+
 [![Source checks](https://github.com/kittycache9/OpenSA2/actions/workflows/source-checks.yml/badge.svg)](https://github.com/kittycache9/OpenSA2/actions/workflows/source-checks.yml)
 
 **Sonic Adventure 2, recompiled for native platforms.**

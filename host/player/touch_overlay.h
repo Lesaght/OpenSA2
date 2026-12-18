@@ -3,9 +3,8 @@
 // The overlay is inactive and draws nothing until the first SDL finger event; from then on
 // it is a virtual XInput pad, which the player sends in slot 0 of its gamepad records
 // (input.h send_pads; player.cpp "Gamepads" says how it shares the slot): a stick on the left
-// half of the screen whose origin is wherever the finger lands and stays there until it lifts
-// (radius 12% of the screen's short side; a finger pulled past the radius is a full push in its
-// direction from the origin, which does not move), the A/B/X/Y diamond bottom right, START top
+// half of the screen starting where the finger lands (fixed until lift by default, following
+// the thumb beyond the rim in precision_touch mode), the A/B/X/Y diamond bottom right, START top
 // centre, LT and RT top left and right.
 // The adventure style (SA2_TOUCH_STYLE below) draws the same controls in the game's own menu look,
 // after a concept by NoasYTOFC (Kaito), in one colour theme per character (by default the
@@ -111,6 +110,8 @@ bool handle_event(Overlay* o, const SDL_Event& e);
 bool active(const Overlay* o);
 // The virtual pad: connected only while active.
 void pad(const Overlay* o, sa2_input::PadState* out);
+// Normalized position of the active floating stick, if any.
+bool stick_origin(const Overlay* o, float* x, float* y);
 // Encodes the overlay onto `target` (w x h pixels) in `cb`; nothing while inactive.
 void draw(Overlay* o, SDL_GPUCommandBuffer* cb, SDL_GPUTexture* target, uint32_t w, uint32_t h);
 void destroy(Overlay* o);
@@ -153,6 +154,7 @@ struct Settings {
     Style style = Style::Classic;
     bool auto_theme = true;                  // SA2_TOUCH_THEME=auto: the character's colours
     Theme theme = Theme::Sonic;              // the adventure style's colours when not auto
+    bool precision_touch = false;           // longer travel and button edge hysteresis
     bool two_buttons = false;                // SA2_TOUCH_FACE=two: JUMP and ACTION, no X or Y
 };
 // Reads one setting, by its variable's name, into `s`: false with `why` when the value is

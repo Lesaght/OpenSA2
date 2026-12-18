@@ -11,6 +11,9 @@
 #include "remill_runtime.h"
 #include "sa2_devprofile.h"
 #include "sa2_dinput.h"
+#ifdef OPENSA2_IOS_CHANNEL
+#include "touch_pad.h"
+#endif
 #include "sa2_trap.h"
 
 /* The interface block sits below the runtime arena, and nothing else holds it
@@ -773,7 +776,14 @@ uint32_t sa2_xinput(uint32_t ordinal, const uint32_t *argv, uint32_t caller,
      * In a replay only from a pad script (SA2_INPUT_PAD_SCRIPT, "Gamepad
      * replay"), which answers as the session's source did; never otherwise. */
     sa2_di_pad pad;
+#ifdef OPENSA2_IOS_CHANNEL
+    // Slot 0 is present from the boot scan. Only GetState consumes tap
+    // edges. GetCapabilities and SetState may be called in between.
+    const int live = argv[0] == 0;
+    if (live && ordinal == XINPUT_ORD_GETSTATE) ios_read_touch_pad(&pad);
+#else
     const int live = sa2_dinput_live_pad(argv[0], caller, &pad);
+#endif
     if (live) {
         /* 2: a pad at rest standing in for one not connected yet (runtime/sa2_dinput.h,
          * "Pads that connect later"), counted there and not here, so `pad_live`, and the

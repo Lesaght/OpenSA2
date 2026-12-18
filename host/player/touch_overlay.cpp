@@ -121,7 +121,7 @@ Layout layout(const Settings& st, float w, float h, uint32_t fw, uint32_t fh, co
     };
     const float m = 0.04f * s;
     l.s = s;
-    l.stick_r = 0.12f * s;
+    l.stick_r = (st.precision_touch ? .147f : .12f) * s;
     at(Group::Stick, ax + m + 1.6f * l.stick_r, ay + ah - m - 1.6f * l.stick_r, &l.stick_x, &l.stick_y);
     l.stick_left = l.stick_x < 0.5f * w;
     const float r = 0.075f * s, d = 0.135f * s;
@@ -255,7 +255,7 @@ struct Finger {
     SDL_FingerID id = 0;
     int button = -1;
     float x = 0, y = 0;          // where it is, normalised to the window
-    float ox = 0, oy = 0;        // R_STICK: the stick's origin, where it landed, normalised
+    float ox = 0, oy = 0;        // R_STICK: current stick origin, normalised
 };
 
 struct Uniforms {                // touch_overlay_shaders.py's block, std140: vec4s throughout
@@ -358,9 +358,7 @@ void window_size(const Overlay* o, float* w, float* h) {
     *h = float(ih);
 }
 
-// The stick's displacement in pixels of a w x h surface: from its origin, which stays where the
-// finger landed, to the finger, clamped to its radius, so a finger at or past the edge is a full
-// push in its direction.
+// Clamp the displacement from the current origin to one radius in surface pixels.
 void stick_offset(const Finger& f, const Layout& l, float w, float h, float* dx, float* dy) {
     float x = (f.x - f.ox) * w, y = (f.y - f.oy) * h;
     const float d = std::hypot(x, y);
@@ -392,7 +390,7 @@ void recompute(Overlay* o) {
                 float dx, dy;
                 stick_offset(f, l, w, h, &dx, &dy);
                 float nx = dx / l.stick_r, ny = -dy / l.stick_r;   // XInput: up is positive
-                if (std::hypot(nx, ny) < 0.06f) nx = ny = 0;       // a resting thumb's jitter
+                if (!o->settings.precision_touch && std::hypot(nx, ny) < 0.06f) nx = ny = 0;       // a resting thumb's jitter
                 s.lx = axis(nx);
                 s.ly = axis(ny);
             }
@@ -827,13 +825,53 @@ bool handle_event(Overlay* o, const SDL_Event& e) {
         if (!f) return true;
         f->x = t.x;
         f->y = t.y;
-        // A stick finger's origin stays where it landed, however far the finger goes.
-        if (f->role == R_BUTTON) f->button = hit(l, t.x * w, t.y * h);
+        // On iOS keep the thumb on the rim during a long swipe. Otherwise a
+        // reversal must first travel all the way back to the original circle.
+        if (f->role == R_STICK && o->settings.precision_touch && w > 0 && h > 0) {
+            float dx = (t.x - f->ox) * w, dy = (t.y - f->oy) * h;
+            float distance = std::hypot(dx, dy);
+            if (distance > l.stick_r) {
+                float excess = 1.f - l.stick_r / distance;
+                f->ox += dx * excess / w;
+                f->oy += dy * excess / h;
+            }
+        }
+        if (f->role == R_BUTTON) {
+            const float px = t.x*w, py = t.y*h;
+            int next = hit(l, px, py);
+            if (o->settings.precision_touch && f->button >= 0 && next != f->button) {
+                // A few points of drift at the boundary must not repeatedly
+                // release a held action. Deliberate slides still switch it.
+                const Button& old = l.b[f->button];
+                const float distance = std::hypot(px-old.x,py-old.y);
+                const float gap = .017f*l.s;
+                if (old.shown && next < 0) {
+                    if (old.round ? distance < 1.3f*old.r+gap :
+                        std::abs(px-old.x)<old.hx+.02f*l.s+gap && std::abs(py-old.y)<old.hy+.02f*l.s+gap)
+                        next = f->button;
+                } else if (old.shown && old.round && next >= 0 && l.b[next].round) {
+                    const Button& other = l.b[next];
+                    if (distance < std::hypot(px-other.x,py-other.y)+gap)
+                        next = f->button;
+                }
+            }
+            f->button = next;
+        }
     } else {                          // up or cancelled
         if (f) *f = Finger{};
     }
     recompute(o);
     return true;
+}
+
+bool stick_origin(const Overlay* o, float* x, float* y) {
+    if (o) for (const Finger& f : o->fingers) {
+        if (f.role != R_STICK) continue;
+        *x = f.ox;
+        *y = f.oy;
+        return true;
+    }
+    return false;
 }
 
 bool active(const Overlay* o) { return o && o->active; }

@@ -54,3 +54,10 @@ frame-[0-9]*.png
 *.apk
 *.zip
 *.7z
+
+# Local iOS packages and developer signing files
+*.ipa
+*.mobileprovision
+*.p12
+*.xcarchive/
+*.app/

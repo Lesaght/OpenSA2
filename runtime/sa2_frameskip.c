@@ -185,6 +185,14 @@
 #include "guest_memory.h"
 #include "remill_runtime.h"
 #include "sa2_frameskip.h"
+#ifdef OPENSA2_IOS_CHANNEL
+#include "cadence.h"
+#include "power.h"
+static int64_t ios_debt;
+#define FS_CPU_CLOCK CLOCK_THREAD_CPUTIME_ID
+#else
+#define FS_CPU_CLOCK CLOCK_PROCESS_CPUTIME_ID
+#endif
 #include "sa2_threads.h"
 
 void *__real_sub_43ce20(void *state, uint32_t pc, void *memory);
@@ -599,7 +607,7 @@ static void fs_clocks(uint64_t *wall, uint64_t *cpu) {
     *wall = *cpu = 0;
     if (clock_gettime(CLOCK_MONOTONIC, &t) == 0)
         *wall = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
-    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) == 0)
+    if (clock_gettime(FS_CPU_CLOCK, &t) == 0)
         *cpu = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
 }
 
@@ -660,7 +668,7 @@ static uint64_t fs_run_wait(void) {
 static uint64_t fs_busy_clock(void) {
     struct timespec t;
     uint64_t cpu = 0;
-    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) == 0)
+    if (clock_gettime(FS_CPU_CLOCK, &t) == 0)
         cpu = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
     return cpu + fs_run_wait();
 }
@@ -959,9 +967,23 @@ static void fs_frame_enter(void) {
                             "Control at counter %d, so its undrawn ticks were not timed; its window "
                             "is judged on the whole frame's busy time (said once; counted at exit)\n",
                             g_prev_n, g_prev_n - 1);
+#ifdef OPENSA2_IOS_CHANNEL
+                // The renderer runs concurrently on iOS. Use elapsed time, not
+                // the aggregate CPU usage of all the app's threads.
+                const int next = ios_stage_ticks(&ios_debt, level == g_level ? w : UINT64_MAX,
+                                                g_prev_n, fs_tick_ns(), SA2_FRAMESKIP_CAP);
+                g_auto.ups += next > g_auto.n;
+                g_auto.downs += next < g_auto.n;
+                g_auto.n = next;
+#else
                 sa2_frameskip_auto_sample(&g_auto, g_prev_n, w, b, g_prev_undrawn, wall, fs_tick_ns());
+#endif
             }
         } else if (g_mode == SA2_FRAMESKIP_AUTO) {
+#ifdef OPENSA2_IOS_CHANNEL
+            ios_debt = 0;
+            g_auto.n = 1;
+#endif
             sa2_frameskip_auto_gap(&g_auto, level < 0 || level != g_level, wall);   /* frames outside
                                                                          the loop, or one in a pass */
         }
@@ -986,6 +1008,14 @@ static void fs_frame_enter(void) {
     g_prev_timer = timer >= 0 ? (uint32_t)timer : 0;
     g_have_prev = 1;
     g_target = g_mode == SA2_FRAMESKIP_AUTO ? g_auto.n : g_mode;
+#ifdef OPENSA2_IOS_CHANNEL
+    // The scheduler bills the actual passes to virtual time. A two-tick
+    // minimum therefore paces the whole producer at 30 Hz without slowing play.
+    if (g_mode == SA2_FRAMESKIP_AUTO) {
+        const int minimum = ios_min_stage_ticks();
+        if (g_target < minimum) g_target = minimum;
+    }
+#endif
     if (wall - g_period.start_ns >= FS_REPORT_NS) {
         fs_line("last", &g_period, wall);
         fs_stats_start(&g_period, wall);

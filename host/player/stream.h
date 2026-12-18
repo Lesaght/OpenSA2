@@ -275,6 +275,15 @@ private:
     Sa2ReadStatus live_status_ = Sa2ReadStatus::Ready;
     std::string live_detail_;
     std::vector<uint8_t> raw_;
+#ifdef OPENSA2_IOS_CHANNEL
+    const uint8_t* iosBlock_ = nullptr;
+#endif
+    const uint8_t* live_bytes() const {
+#ifdef OPENSA2_IOS_CHANNEL
+        if (iosBlock_) return iosBlock_;
+#endif
+        return raw_.data();
+    }
     size_t raw_pos_ = 0, raw_len_ = 0, codec_result_ = 1;
     size_t codec_bytes_ = 0, codec_peak_ = 0;
     size_t header_strings_bytes_ = 0;

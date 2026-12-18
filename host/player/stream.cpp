@@ -1,5 +1,8 @@
 // stream.cpp: see stream.h.
 #include "stream.h"
+#ifdef OPENSA2_IOS_CHANNEL
+#include "frame_channel.h"
+#endif
 
 #define ZSTD_STATIC_LINKING_ONLY
 #include <zstd.h>
@@ -388,6 +391,9 @@ bool sa2_parse_header_json(const std::string& json, Sa2Header* out, std::string*
 }
 
 Sa2StreamReader::~Sa2StreamReader() {
+#ifdef OPENSA2_IOS_CHANNEL
+    if (live_fd_mode_) ios_close_channel();
+#endif
     if (zstd_) ZSTD_freeDStream(static_cast<ZSTD_DStream*>(zstd_));
     if (f_ && f_ != stdin) std::fclose(f_);
     if (video_fd_ >= 0) ::close(video_fd_);
@@ -724,7 +730,7 @@ void Sa2StreamReader::wait_readable() {
 }
 #else
 void Sa2StreamReader::wait_readable() {
-#if defined(__BIONIC__)
+#if defined(__BIONIC__) || defined(__APPLE__)
     // android_app.py arm_portable: bionic's FILE is opaque (no read-ahead count), so no idle wait.
     if (true) return;
 #else
@@ -920,6 +926,23 @@ Sa2ReadStatus Sa2StreamReader::raw_live() {
     for (;;) {
         if (service_live() != Sa2ReadStatus::Ready) return live_status_;
         ++live_read_calls_;
+#ifdef OPENSA2_IOS_CHANNEL
+        if (iosBlock_) {
+            ios_release_frame();
+            iosBlock_ = nullptr;
+        }
+        uint8_t token;
+        const ssize_t got = ::read(video_fd_, &token, 1);
+        if (got > 0) {
+            iosBlock_ = ios_consume_frame(&raw_len_);
+            if (token != 'V' || !iosBlock_ || !raw_len_)
+                return finish_live(Sa2ReadStatus::IoFailure, "missing local frame").status;
+            raw_pos_ = 0;
+            file_read_ += raw_len_;
+            if (live_hash_) sha_.update(iosBlock_, raw_len_);
+            return Sa2ReadStatus::Ready;
+        }
+#else
         const ssize_t got = ::read(video_fd_, raw_.data(), live_batch_bytes);
         if (got > 0) {
             raw_pos_ = 0;
@@ -928,6 +951,7 @@ Sa2ReadStatus Sa2StreamReader::raw_live() {
             if (live_hash_) sha_.update(raw_.data(), size_t(got));
             return Sa2ReadStatus::Ready;
         }
+#endif
         if (got == 0) { raw_eof_ = true; return Sa2ReadStatus::End; }
         if (errno == EINTR) continue;
         if (errno != EAGAIN && errno != EWOULDBLOCK)
@@ -964,7 +988,7 @@ Sa2ReadStatus Sa2StreamReader::fill_live(void* dst, size_t n, bool final_service
             const auto status = raw_live();
             if (status != Sa2ReadStatus::Ready) return status;
             const size_t take = std::min({n - done, raw_len_ - raw_pos_, live_batch_bytes});
-            std::memcpy(out + done, raw_.data() + raw_pos_, take);
+            std::memcpy(out + done, live_bytes() + raw_pos_, take);
             raw_pos_ += take;
             done += take;
             live_decoded_read_ += take;
@@ -1046,11 +1070,18 @@ Sa2ReadOutcome Sa2StreamReader::open_live(int video_fd, int cancel_fd,
             return status == Sa2ReadStatus::End ? finish_live(Sa2ReadStatus::Malformed, "short live prefix") : Sa2ReadOutcome{status, live_detail_};
         // The prefix may cross several raw reads. Prepend its saved bytes to
         // the final unread span, without assuming they remain in that buffer.
+#ifdef OPENSA2_IOS_CHANNEL
+        // The recorder publishes the uncompressed header as its own block.
+        if (raw_pos_ != sizeof(prefix) || prefix[0] == 0x28)
+            return finish_live(Sa2ReadStatus::Malformed,"invalid local stream prefix");
+        raw_pos_ = 0;
+#else
         const size_t unread = raw_len_ - raw_pos_;
         std::memmove(raw_.data() + sizeof(prefix), raw_.data() + raw_pos_, unread);
         std::memcpy(raw_.data(), prefix, sizeof(prefix));
         raw_pos_ = 0;
         raw_len_ = unread + sizeof(prefix);
+#endif
         live_decoded_read_ = 0;
         if (prefix[0] == 0x28) {
             if (std::memcmp(prefix, "\x28\xb5\x2f\xfd", 4))
@@ -1145,7 +1176,7 @@ Sa2ReadOutcome Sa2StreamReader::next_live(Sa2Record* r) {
             // the next read as any record's are. Before the thermal unit (2026-10-12) every body
             // was copied into live_body_ first: the whole stream, 0.64 MB a frame in a session
             // (its game.fifo.status: 4,200,655,984 bytes in 6,593 frames).
-            live_view_ = raw_.data() + raw_pos_;
+            live_view_ = live_bytes() + raw_pos_;
             raw_pos_ += live_body_size_;
             live_decoded_read_ += live_body_size_;
         } else {
@@ -1167,6 +1198,9 @@ Sa2ReadOutcome Sa2StreamReader::next_live(Sa2Record* r) {
         } pending_scope(live_pending_, pending);
         std::string err;
         if (!parse_record(&pending, &err)) return finish_live(Sa2ReadStatus::Malformed, err);
+#ifdef OPENSA2_IOS_CHANNEL
+        if ((pending.seq & 255) == 0)
+#endif
         if (service_live() != Sa2ReadStatus::Ready) return {live_status_, live_detail_};
         offset_ += pending.bytes;
         return {Sa2ReadStatus::Ready, {}};
